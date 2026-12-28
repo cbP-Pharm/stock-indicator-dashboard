@@ -446,7 +446,7 @@ signals = buy_signals(data)
 on_count = sum(s["on"] for s in signals)
 
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("현재가", f"{last.Close:,.2f}", f"{change:+,.2f} ({change_pct:+.2f}%)", delta_color="inverse")
+c1.metric("현재가", f"{last.Close:,.2f}", f"{change:+,.2f} ({change_pct:+.2f}%)", delta_color="red" if change >= 0 else "blue")
 c2.metric("매수 신호", f"{on_count} / {len(signals)}")
 c3.metric("RSI", f"{last.RSI:.1f}" if pd.notna(last.RSI) else "-")
 c4.metric("거래량", f"{last.Volume:,.0f}")
