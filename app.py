@@ -5,6 +5,7 @@
 
 import io
 import re
+from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -31,6 +32,7 @@ PERIODS = {"3개월": 63, "6개월": 126, "1년": 252, "2년": 504}
 
 
 KRX_LIST_URL = "https://kind.krx.co.kr/corpgeneral/corpList.do?method=download&searchType=13"
+KRX_LIST_FILE = Path(__file__).parent / "krx_list.csv"
 KRX_MARKETS = {"유가": ("코스피", ".KS"), "코스닥": ("코스닥", ".KQ")}  # 코넥스는 야후 시세가 없어 제외
 KR_CODE = re.compile(r"\d[0-9A-Z]{5}")  # 국내 종목 코드 (신규 상장분은 영문자 포함)
 MAX_RESULTS = 30
@@ -47,19 +49,31 @@ def candidate_symbols(query: str) -> list[str]:
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def load_krx_list() -> pd.DataFrame:
-    """한국거래소 상장법인 목록(회사명·코드·시장). 한글 이름 검색에 쓴다. ETF는 들어 있지 않다."""
-    resp = requests.get(KRX_LIST_URL, headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
+    """한국거래소 상장법인 목록(회사명·코드·시장). 한글 이름 검색에 쓴다. ETF는 들어 있지 않다.
+
+    거래소 사이트는 해외 클라우드 서버의 요청을 받지 않는다. 그럴 때는 저장소에 함께
+    넣어 둔 목록(krx_list.csv)을 쓴다. 이 파일은 update_krx_list.py로 갱신한다.
+    """
+    try:
+        out = fetch_krx_list(timeout=6)
+    except Exception:
+        out = pd.read_csv(KRX_LIST_FILE, dtype=str)
+    out["key"] = out["name"].map(normalize)
+    return out.reset_index(drop=True)
+
+
+def fetch_krx_list(timeout: float = 20) -> pd.DataFrame:
+    resp = requests.get(KRX_LIST_URL, headers={"User-Agent": "Mozilla/5.0"}, timeout=timeout)
     resp.raise_for_status()
     df = pd.read_html(io.BytesIO(resp.content), encoding="euc-kr", converters={"종목코드": str})[0]
     df = df[df["시장구분"].isin(KRX_MARKETS)]
-    out = pd.DataFrame({
+    code = df["종목코드"].str.strip().str.upper()
+    return pd.DataFrame({
         "name": df["회사명"].str.strip(),
-        "code": df["종목코드"].str.strip().str.upper(),
+        "code": code,
         "market": df["시장구분"].map(lambda m: KRX_MARKETS[m][0]),
-        "symbol": df["종목코드"].str.strip().str.upper() + df["시장구분"].map(lambda m: KRX_MARKETS[m][1]),
+        "symbol": code + df["시장구분"].map(lambda m: KRX_MARKETS[m][1]),
     })
-    out["key"] = out["name"].map(normalize)
-    return out.reset_index(drop=True)
 
 
 def krx_list() -> pd.DataFrame:
